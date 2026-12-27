@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (Settings.canDrawOverlays(MainActivity.this)) {
                     startOverlay();
-                    Toast.makeText(MainActivity.this, "Jendela mengambang aktif", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(MainActivity.this, "Aktif. Geser garis merah di tepi kiri layar", Toast.LENGTH_SHORT).show();
                 } else {
                     Toast.makeText(MainActivity.this, "Izinkan Nexus Genie tampil di atas aplikasi lain",
                             Toast.LENGTH_LONG).show();
