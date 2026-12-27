@@ -8,6 +8,9 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.ActivityInfo;
+import android.hardware.display.DisplayManager;
+import android.view.Display;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.LinearGradient;
@@ -58,14 +61,14 @@ public class OverlayService extends Service {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private WindowManager wm;
-    private View handle, cross, dim;
+    private View handle, cross, dim, lock;
     private FrameLayout panel;
     private TextView hud, clock, status, watchTile;
     private Gauge tempGauge, batteryGauge, ramGauge;
     private WindowManager.LayoutParams handleParams;
-    private int color, style, size = 1, profile = 1, seconds;
+    private int rotation, color, style, size = 1, profile = 1, seconds;
     private long started, breakAt;
-    private boolean awake, torch, pinging;
+    private boolean awake, torch, pinging, smooth;
     private volatile int ping = -1;
     private float brightness = -1;
 
@@ -232,6 +235,25 @@ public class OverlayService extends Service {
         });
         tile(grid, cell, "\u2302\nNexus", () -> false, () -> open(new Intent(this, MainActivity.class)));
         content.addView(grid);
+
+        section(content, "LAYAR & REKAM");
+        GridLayout media = new GridLayout(this);
+        media.setColumnCount(3);
+        tile(media, cell, "\u25C9\nScreenshot", () -> false, () -> capture(false));
+        tile(media, cell, "\u23FA\nRekam", () -> CaptureService.recording, () -> capture(true));
+        tile(media, cell, "\u26D4\nKunci sentuh", () -> false, this::lockTouch);
+        tile(media, cell, "\u26A1\nHz maks", () -> smooth, this::toggleRefresh);
+        tile(media, cell, "\u21BB\n" + new String[] {"Rotasi auto", "Mendatar", "Tegak"}[rotation],
+                () -> rotation != 0, this::cycleRotation);
+        content.addView(media);
+
+        section(content, "APLIKASI CEPAT");
+        GridLayout apps = new GridLayout(this);
+        apps.setColumnCount(3);
+        tile(apps, cell, "\u2706\nWhatsApp", () -> false, () -> openApp("com.whatsapp"));
+        tile(apps, cell, "\u25B6\nYouTube", () -> false, () -> openApp("com.google.android.youtube"));
+        tile(apps, cell, "\u25CE\nChrome", () -> false, () -> openApp("com.android.chrome"));
+        content.addView(apps);
 
         section(content, "KECERAHAN");
         content.addView(slider(100, Math.round((brightness < 0 ? .6f : brightness) * 100), value -> {
@@ -436,7 +458,7 @@ public class OverlayService extends Service {
         ramGauge.set(Math.round(used * 100) + "%", used);
         clock.setText(new SimpleDateFormat("HH:mm", Locale.US).format(new Date())
                 + "  \u2022  sesi " + seconds / 60 + " menit");
-        status.setText("Ping internet: " + latency);
+        status.setText("Ping internet: " + latency + "  \u2022  Layar " + Math.round(screen().getRefreshRate()) + " Hz");
         if (watchTile != null) {
             long s = started == 0 ? 0 : (SystemClock.elapsedRealtime() - started) / 1000;
             watchTile.setText(started == 0 ? "\u23F1\nStopwatch"
@@ -461,6 +483,74 @@ public class OverlayService extends Service {
     }
 
     /* ---------- fungsi alat ---------- */
+    private Display screen() {
+        return getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
+    }
+
+    private void capture(boolean record) {
+        if (record && CaptureService.recording) {
+            startService(new Intent(this, CaptureService.class).setAction("stop"));
+            closePanel();
+            return;
+        }
+        open(new Intent(this, CaptureActivity.class).putExtra("record", record));
+    }
+
+    private void lockTouch() {
+        closePanel();
+        if (lock != null) return;
+        FrameLayout layer = new FrameLayout(this);
+        TextView button = label("\uD83D\uDD12 Tahan 1 detik untuk membuka", 13, TEXT);
+        button.setBackgroundColor(0xDDB30F28);
+        button.setPadding(dp(18), dp(12), dp(18), dp(12));
+        final Runnable unlock = () -> {
+            if (lock != null) wm.removeView(lock);
+            lock = null;
+        };
+        button.setOnTouchListener((v, e) -> {
+            if (e.getAction() == MotionEvent.ACTION_DOWN) handler.postDelayed(unlock, 1000);
+            else if (e.getAction() == MotionEvent.ACTION_UP || e.getAction() == MotionEvent.ACTION_CANCEL) {
+                handler.removeCallbacks(unlock);
+            }
+            return true;
+        });
+        FrameLayout.LayoutParams bottom = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        bottom.bottomMargin = dp(40);
+        layer.addView(button, bottom);
+        layer.setClickable(true);
+        lock = layer;
+        wm.addView(lock, params(-1, -1, 0));
+    }
+
+    private void toggleRefresh() {
+        Display.Mode current = screen().getMode();
+        Display.Mode best = current;
+        for (Display.Mode mode : screen().getSupportedModes()) {
+            if (mode.getPhysicalWidth() == current.getPhysicalWidth() && mode.getRefreshRate() > best.getRefreshRate()) {
+                best = mode;
+            }
+        }
+        smooth = !smooth;
+        handleParams.preferredDisplayModeId = smooth ? best.getModeId() : 0;
+        wm.updateViewLayout(handle, handleParams);
+        toast(smooth ? "Meminta layar " + Math.round(best.getRefreshRate()) + " Hz" : "Refresh rate kembali otomatis");
+    }
+
+    private void cycleRotation() {
+        rotation = (rotation + 1) % 3;
+        handleParams.screenOrientation = rotation == 1 ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : rotation == 2 ? ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                : ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+        wm.updateViewLayout(handle, handleParams);
+        closePanel();
+    }
+
+    private void openApp(String name) {
+        Intent intent = getPackageManager().getLaunchIntentForPackage(name);
+        if (intent == null) toast("Aplikasi belum terpasang");
+        else open(intent);
+    }
+
     private void applyProfile(int index) {
         profile = index;
         setBrightness(index == 0 ? .3f : index == 2 ? 1f : -1f);
@@ -602,7 +692,7 @@ public class OverlayService extends Service {
         network.shutdownNow();
         if (torch) toggleTorch();
         if (wm != null) {
-            for (View view : new View[] {panel, cross, dim, hud, handle}) {
+            for (View view : new View[] {panel, cross, dim, lock, hud, handle}) {
                 if (view != null) wm.removeView(view);
             }
         }
