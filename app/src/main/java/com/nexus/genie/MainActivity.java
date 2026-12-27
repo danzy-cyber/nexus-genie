@@ -8,6 +8,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.provider.MediaStore;
 import android.speech.tts.TextToSpeech;
 import android.util.Base64;
@@ -53,6 +54,10 @@ public class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); web.onResume(); }
     @Override protected void onDestroy() { tts.shutdown(); web.destroy(); super.onDestroy(); }
 
+    private void startOverlay() {
+        startForegroundService(new Intent(this, OverlayService.class));
+    }
+
     private class Bridge {
         @JavascriptInterface
         public String apps() {
@@ -72,11 +77,28 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void overlay() {
+            runOnUiThread(() -> {
+                if (Settings.canDrawOverlays(MainActivity.this)) {
+                    startOverlay();
+                    Toast.makeText(MainActivity.this, "Jendela mengambang aktif", Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(MainActivity.this, "Izinkan Nexus Genie tampil di atas aplikasi lain",
+                            Toast.LENGTH_LONG).show();
+                    startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:" + getPackageName())));
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void launch(String pkg) {
             runOnUiThread(() -> {
                 Intent intent = getPackageManager().getLaunchIntentForPackage(pkg);
-                if (intent != null) startActivity(intent);
-                else Toast.makeText(MainActivity.this, "Aplikasi tidak ditemukan", Toast.LENGTH_SHORT).show();
+                if (intent != null) {
+                    if (Settings.canDrawOverlays(MainActivity.this)) startOverlay();
+                    startActivity(intent);
+                } else Toast.makeText(MainActivity.this, "Aplikasi tidak ditemukan", Toast.LENGTH_SHORT).show();
             });
         }
 

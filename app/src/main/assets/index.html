@@ -133,6 +133,7 @@ body.mULTRA .wrap{filter:hue-rotate(170deg)}
   <button id="racer" style="margin-top:8px">🏎 NEXUS RACER</button>
   <h3 class="sec">GAME SAYA</h3>
   <div class="grid" id="mine"></div>
+  <button id="float" style="margin-top:8px">🪟 Aktifkan jendela mengambang</button>
   <button id="addgame" style="margin-top:8px">＋ Tambah game dari HP</button>
   <div id="excl"></div>
   <h3 class="sec">FITUR SPESIAL GENIE</h3>
@@ -493,5 +494,6 @@ function list(){const box=$('#mine');box.innerHTML='';mine.forEach(a=>{const b=b
 $('#addgame').onclick=()=>{if(!window.Android?.apps)return say2('Fitur ini hanya bisa dipakai di versi APK, bukan file HTML');const box=$('#apps');box.innerHTML='';
  JSON.parse(Android.apps()).filter(a=>!mine.some(m=>m.pkg===a.pkg)).forEach(a=>box.append(btn(a.name,()=>{mine.push(a);keep();list();$('#pick').close()})));$('#pick').showModal()};
 const say2=t=>{$('#addgame').textContent=t};
+$('#float').onclick=()=>{if(window.Android?.overlay)Android.overlay();else $('#float').textContent='Hanya bisa di versi APK'};
 $('#pickx').onclick=()=>$('#pick').close();list()})();
 </script></body></html>
