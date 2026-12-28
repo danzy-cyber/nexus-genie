@@ -8,6 +8,14 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Environment;
+import android.os.StatFs;
+import android.util.DisplayMetrics;
+import android.view.KeyEvent;
+import android.view.animation.DecelerateInterpolator;
 import android.content.pm.ActivityInfo;
 import android.hardware.display.DisplayManager;
 import android.view.Display;
@@ -54,7 +62,12 @@ import java.util.function.BooleanSupplier;
 
 /** Panel samping asisten game yang tampil di atas game. */
 public class OverlayService extends Service {
-    private static final int RED = 0xFFFF1F3D, CYAN = 0xFF35F0FF, TEXT = 0xFFF2F4F8, GREY = 0xFF8D93A3;
+    private static final int[][] THEMES = {{0xFF35E0FF, 0xFF6A7BFF}, {0xFFC77DFF, 0xFFFF6FB5},
+            {0xFF3DF2A0, 0xFF35D6FF}, {0xFFFFD166, 0xFFFF8A3D}, {0xFFFF4D6D, 0xFFFF9A5A}};
+    private static final String[] SENSI = {"Umum", "Red Dot", "Scope 2x", "Scope 4x", "Sniper", "Free Look"};
+    private static final int[][] PRESETS = {{150, 140, 130, 120, 80, 110}, {180, 170, 150, 140, 70, 150},
+            {130, 120, 110, 100, 60, 90}};
+    private static final int CYAN = 0xFF35F0FF, TEXT = 0xFFF2F4F8, GREY = 0xFF8D93A3;
     private static final int[] COLORS = {0xFFFF1F3D, 0xFF3DFF9A, 0xFF35F0FF, 0xFFFFE259, 0xFFFFFFFF};
     private static final String[] PROFILES = {"HEMAT", "SEIMBANG", "TURBO"};
 
@@ -63,7 +76,8 @@ public class OverlayService extends Service {
     private WindowManager wm;
     private View handle, cross, dim, lock;
     private FrameLayout panel;
-    private TextView hud, clock, status, watchTile;
+    private TextView hud, clock, status, watchTile, device, sensiNote;
+    private int tab, cell;
     private Gauge tempGauge, batteryGauge, ramGauge;
     private WindowManager.LayoutParams handleParams;
     private int rotation, color, style, size = 1, profile = 1, seconds;
@@ -130,7 +144,7 @@ public class OverlayService extends Service {
                 p.lineTo(w * .45f, h * .85f);
                 p.lineTo(0, h);
                 p.close();
-                paint.setColor(RED);
+                paint.setColor(accent());
                 canvas.drawPath(p, paint);
             }
         };
@@ -167,143 +181,146 @@ public class OverlayService extends Service {
         t.setText(text);
         t.setTextSize(sp);
         t.setTextColor(colorValue);
-        t.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         return t;
+    }
+
+    private SharedPreferences prefs() { return getSharedPreferences("genie", MODE_PRIVATE); }
+
+    private int accent() { return THEMES[prefs().getInt("theme", 0)][0]; }
+
+    private int accent2() { return THEMES[prefs().getInt("theme", 0)][1]; }
+
+    private GradientDrawable box(int radius, int stroke, int... colors) {
+        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                colors.length > 1 ? colors : new int[] {colors[0], colors[0]});
+        d.setCornerRadius(dp(radius));
+        if (stroke != 0) d.setStroke(dp(1), stroke);
+        return d;
+    }
+
+    private LinearLayout column() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        return l;
+    }
+
+    /* Kartu kaca berisi satu kelompok alat. */
+    private LinearLayout card(LinearLayout parent, String title) {
+        LinearLayout c = column();
+        c.setBackground(box(18, 0x26FFFFFF, 0x1FFFFFFF, 0x0AFFFFFF));
+        c.setPadding(dp(10), dp(10), dp(10), dp(12));
+        TextView t = label(title, 12, accent());
+        t.setLetterSpacing(.12f);
+        t.setPadding(dp(4), 0, 0, dp(8));
+        c.addView(t);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = dp(10);
+        parent.addView(c, lp);
+        return c;
+    }
+
+    private GridLayout grid(LinearLayout parent) {
+        GridLayout g = new GridLayout(this);
+        g.setColumnCount(3);
+        parent.addView(g);
+        return g;
+    }
+
+    private Tile button(LinearLayout row, String text, BooleanSupplier on, Runnable action) {
+        Tile t = new Tile(this, text, on);
+        t.setOnClickListener(v -> {
+            action.run();
+            for (int i = 0; i < row.getChildCount(); i++) row.getChildAt(i).invalidate();
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(44), 1);
+        lp.setMargins(dp(3), 0, dp(3), 0);
+        row.addView(t, lp);
+        return t;
+    }
+
+    private LinearLayout row(LinearLayout parent) {
+        LinearLayout r = new LinearLayout(this);
+        parent.addView(r, new LinearLayout.LayoutParams(-1, -2));
+        return r;
     }
 
     private void openPanel() {
         if (panel != null) return;
         int screenWidth = getResources().getDisplayMetrics().widthPixels;
-        int width = Math.min(dp(320), (int) (screenWidth * .88f));
+        int width = Math.min(dp(340), (int) (screenWidth * .9f));
+        cell = (width - dp(14 * 2 + 10 * 2 + 18)) / 3;
 
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(14), dp(14), dp(34), dp(20));
+        LinearLayout content = column();
+        content.setPadding(dp(14), dp(16), dp(14), dp(20));
 
+        LinearLayout header = new LinearLayout(this);
+        LinearLayout titles = column();
         TextView title = label("NEXUS GENIE", 20, TEXT);
-        title.setLetterSpacing(.18f);
-        content.addView(title);
+        title.setTypeface(Typeface.create("sans-serif-black", Typeface.ITALIC));
+        title.setLetterSpacing(.08f);
+        title.getPaint().setShader(new LinearGradient(0, 0, dp(190), 0, accent(), accent2(), Shader.TileMode.CLAMP));
+        titles.addView(title);
         clock = label("", 12, GREY);
-        content.addView(clock);
+        titles.addView(clock);
+        header.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
+        TextView close = label("\u2715", 16, TEXT);
+        close.setGravity(Gravity.CENTER);
+        close.setBackground(box(18, 0x33FFFFFF, 0x22FFFFFF));
+        close.setOnClickListener(v -> closePanel());
+        header.addView(close, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        content.addView(header);
 
+        LinearLayout monitor = card(content, "PERFORMA LANGSUNG");
         LinearLayout gauges = new LinearLayout(this);
-        tempGauge = new Gauge(this, "SUHU BATERAI", RED);
-        batteryGauge = new Gauge(this, "BATERAI", CYAN);
-        ramGauge = new Gauge(this, "RAM TERPAKAI", 0xFFFFB020);
+        tempGauge = new Gauge(this, "SUHU", 0xFFFF6B5E);
+        batteryGauge = new Gauge(this, "BATERAI", 0xFF3DF2A0);
+        ramGauge = new Gauge(this, "RAM", accent());
         for (Gauge g : new Gauge[] {tempGauge, batteryGauge, ramGauge}) {
             gauges.addView(g, new LinearLayout.LayoutParams(0, dp(92), 1));
         }
-        content.addView(gauges);
-        status = label("", 12, GREY);
+        monitor.addView(gauges);
+        status = label("", 11, GREY);
         status.setGravity(Gravity.CENTER);
-        content.addView(status);
+        monitor.addView(status);
 
-        section(content, "PROFIL");
-        LinearLayout modes = new LinearLayout(this);
-        final Tile[] modeTiles = new Tile[3];
-        for (int i = 0; i < 3; i++) {
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setBackground(box(14, 0, 0x22FFFFFF));
+        tabs.setPadding(dp(3), dp(3), dp(3), dp(3));
+        LinearLayout.LayoutParams tabsParams = new LinearLayout.LayoutParams(-1, dp(44));
+        tabsParams.topMargin = dp(10);
+        content.addView(tabs, tabsParams);
+
+        String[] names = {"GAME", "SENSI", "MEDIA", "INFO"};
+        LinearLayout[] pages = {column(), column(), column(), column()};
+        TextView[] heads = new TextView[4];
+        for (int i = 0; i < 4; i++) {
             final int index = i;
-            modeTiles[i] = new Tile(this, PROFILES[i], () -> profile == index);
-            modeTiles[i].setOnClickListener(v -> {
-                applyProfile(index);
-                for (Tile t : modeTiles) t.invalidate();
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1);
-            lp.setMargins(dp(2), 0, dp(2), 0);
-            modes.addView(modeTiles[i], lp);
+            heads[i] = label(names[i], 12, TEXT);
+            heads[i].setGravity(Gravity.CENTER);
+            heads[i].setOnClickListener(v -> showTab(index, pages, heads));
+            tabs.addView(heads[i], new LinearLayout.LayoutParams(0, -1, 1));
+            content.addView(pages[i]);
         }
-        content.addView(modes);
+        buildGame(pages[0]);
+        buildSensi(pages[1]);
+        buildMedia(pages[2]);
+        buildInfo(pages[3]);
+        showTab(tab, pages, heads);
 
-        section(content, "ALAT GAME");
-        GridLayout grid = new GridLayout(this);
-        grid.setColumnCount(3);
-        int cell = (width - dp(14 + 34 + 12)) / 3;
-        tile(grid, cell, "\u2295\nCrosshair", () -> cross != null, this::toggleCross);
-        tile(grid, cell, "\u25C8\nBentuk", () -> false, () -> { style = (style + 1) % 3; redrawCross(); });
-        tile(grid, cell, "\u25CF\nWarna", () -> false, () -> { color = (color + 1) % COLORS.length; redrawCross(); });
-        tile(grid, cell, "\u2922\nUkuran", () -> false, () -> { size = (size + 1) % 3; redrawCross(); });
-        tile(grid, cell, "\u25A4\nMonitor", () -> hud != null, this::toggleHud);
-        tile(grid, cell, "\u2298\nJgn Ganggu", this::dndOn, () -> setDnd(!dndOn()));
-        tile(grid, cell, "\u2600\nLayar nyala", () -> awake, () -> setAwake(!awake));
-        tile(grid, cell, "\u2726\nSenter", () -> torch, this::toggleTorch);
-        tile(grid, cell, "\u263E\nRedupkan", () -> dim != null, this::toggleDim);
-        watchTile = tile(grid, cell, "\u23F1\nStopwatch", () -> started != 0,
-                () -> started = started == 0 ? SystemClock.elapsedRealtime() : 0);
-        tile(grid, cell, "\u23F3\nIstirahat", () -> breakAt != 0, () -> {
-            breakAt = breakAt == 0 ? SystemClock.elapsedRealtime() + 45 * 60_000L : 0;
-            toast(breakAt == 0 ? "Pengingat dimatikan" : "Diingatkan istirahat 45 menit lagi");
-        });
-        tile(grid, cell, "\u2302\nNexus", () -> false, () -> open(new Intent(this, MainActivity.class)));
-        content.addView(grid);
-
-        section(content, "LAYAR & REKAM");
-        GridLayout media = new GridLayout(this);
-        media.setColumnCount(3);
-        tile(media, cell, "\u25C9\nScreenshot", () -> false, () -> capture(false));
-        tile(media, cell, "\u23FA\nRekam", () -> CaptureService.recording, () -> capture(true));
-        tile(media, cell, "\u26D4\nKunci sentuh", () -> false, this::lockTouch);
-        tile(media, cell, "\u26A1\nHz maks", () -> smooth, this::toggleRefresh);
-        tile(media, cell, "\u21BB\n" + new String[] {"Rotasi auto", "Mendatar", "Tegak"}[rotation],
-                () -> rotation != 0, this::cycleRotation);
-        content.addView(media);
-
-        section(content, "APLIKASI CEPAT");
-        GridLayout apps = new GridLayout(this);
-        apps.setColumnCount(3);
-        tile(apps, cell, "\u2706\nWhatsApp", () -> false, () -> openApp("com.whatsapp"));
-        tile(apps, cell, "\u25B6\nYouTube", () -> false, () -> openApp("com.google.android.youtube"));
-        tile(apps, cell, "\u25CE\nChrome", () -> false, () -> openApp("com.android.chrome"));
-        content.addView(apps);
-
-        section(content, "KECERAHAN");
-        content.addView(slider(100, Math.round((brightness < 0 ? .6f : brightness) * 100), value -> {
-            setBrightness(Math.max(.05f, value / 100f));
-        }));
-        section(content, "VOLUME MEDIA");
-        AudioManager audio = getSystemService(AudioManager.class);
-        content.addView(slider(audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
-                audio.getStreamVolume(AudioManager.STREAM_MUSIC), value -> {
-            try { audio.setStreamVolume(AudioManager.STREAM_MUSIC, value, 0); } catch (SecurityException ignored) { }
-        }));
-
-        Tile off = new Tile(this, "MATIKAN ASISTEN", () -> false);
-        off.setOnClickListener(v -> stopSelf());
-        LinearLayout.LayoutParams offParams = new LinearLayout.LayoutParams(-1, dp(40));
-        offParams.topMargin = dp(14);
-        content.addView(off, offParams);
-
-        ScrollView drawer = new ScrollView(this) {
-            private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-            @Override protected void dispatchDraw(Canvas canvas) {
-                float w = getWidth(), h = getHeight(), y = getScrollY(), cut = dp(26);
-                Path shape = new Path();
-                shape.moveTo(0, y);
-                shape.lineTo(w - cut, y);
-                shape.lineTo(w - dp(4), y + h * .28f);
-                shape.lineTo(w - dp(4), y + h * .72f);
-                shape.lineTo(w - cut, y + h);
-                shape.lineTo(0, y + h);
-                shape.close();
-                paint.setStyle(Paint.Style.FILL);
-                paint.setShader(new LinearGradient(0, y, w, y + h, 0xF5160A10, 0xF507080D, Shader.TileMode.CLAMP));
-                canvas.drawPath(shape, paint);
-                paint.setShader(null);
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(dp(2));
-                paint.setColor(RED);
-                canvas.drawPath(shape, paint);
-                paint.setStrokeWidth(1);
-                paint.setColor(0x22FF1F3D);
-                for (float x = -h; x < w; x += dp(18)) canvas.drawLine(x, y + h, x + h * .5f, y + h * .5f, paint);
-                super.dispatchDraw(canvas);
-            }
-        };
+        ScrollView drawer = new ScrollView(this);
+        GradientDrawable back = box(0, 0, 0xF7101526, 0xF70A0D18, 0xF7151030);
+        float r = dp(26);
+        back.setCornerRadii(new float[] {0, 0, r, r, r, r, 0, 0});
+        back.setStroke(dp(1), accent());
+        drawer.setBackground(back);
+        drawer.setClipToOutline(true);
         drawer.setVerticalScrollBarEnabled(false);
         drawer.addView(content);
         drawer.setClickable(true);
 
         panel = new FrameLayout(this);
-        panel.setBackgroundColor(0x55000000);
+        panel.setBackgroundColor(0x66000000);
         panel.setOnClickListener(v -> closePanel());
         panel.addView(drawer, new FrameLayout.LayoutParams(width, -1));
         WindowManager.LayoutParams p = params(-1, -1, 0);
@@ -311,25 +328,178 @@ public class OverlayService extends Service {
         wm.addView(panel, p);
         handle.setVisibility(View.GONE);
         drawer.setTranslationX(-width);
-        drawer.animate().translationX(0).setDuration(220).start();
+        drawer.animate().translationX(0).setDuration(240).setInterpolator(new DecelerateInterpolator()).start();
         refresh();
+    }
+
+    private void showTab(int index, LinearLayout[] pages, TextView[] heads) {
+        tab = index;
+        for (int i = 0; i < pages.length; i++) {
+            pages[i].setVisibility(i == index ? View.VISIBLE : View.GONE);
+            heads[i].setBackground(i == index ? box(12, 0, accent(), accent2()) : null);
+            heads[i].setTextColor(i == index ? 0xFF05070D : TEXT);
+        }
+    }
+
+    private void buildGame(LinearLayout page) {
+        LinearLayout modes = row(card(page, "PROFIL"));
+        for (int i = 0; i < 3; i++) {
+            final int index = i;
+            button(modes, PROFILES[i], () -> profile == index, () -> applyProfile(index));
+        }
+        GridLayout cross = grid(card(page, "CROSSHAIR"));
+        tile(cross, cell, "\uD83C\uDFAF\nCrosshair", () -> this.cross != null, this::toggleCross);
+        tile(cross, cell, "\uD83D\uDD37\nBentuk", () -> false, () -> { style = (style + 1) % 3; redrawCross(); });
+        tile(cross, cell, "\uD83C\uDFA8\nWarna", () -> false, () -> { color = (color + 1) % COLORS.length; redrawCross(); });
+        tile(cross, cell, "\uD83D\uDD0D\nUkuran", () -> false, () -> { size = (size + 1) % 3; redrawCross(); });
+
+        GridLayout tools = grid(card(page, "ALAT GAME"));
+        tile(tools, cell, "\uD83D\uDCCA\nMonitor", () -> hud != null, this::toggleHud);
+        tile(tools, cell, "\uD83D\uDD15\nJgn Ganggu", this::dndOn, () -> setDnd(!dndOn()));
+        tile(tools, cell, "\uD83D\uDD12\nKunci sentuh", () -> false, this::lockTouch);
+        tile(tools, cell, "\u26A1\nHz maks", () -> smooth, this::toggleRefresh);
+        tile(tools, cell, "\uD83D\uDD04\n" + new String[] {"Rotasi auto", "Mendatar", "Tegak"}[rotation],
+                () -> rotation != 0, this::cycleRotation);
+        tile(tools, cell, "\uD83D\uDD06\nLayar nyala", () -> awake, () -> setAwake(!awake));
+        watchTile = tile(tools, cell, "\u23F1\nStopwatch", () -> started != 0,
+                () -> started = started == 0 ? SystemClock.elapsedRealtime() : 0);
+        tile(tools, cell, "\u23F3\nIstirahat", () -> breakAt != 0, () -> {
+            breakAt = breakAt == 0 ? SystemClock.elapsedRealtime() + 45 * 60_000L : 0;
+            toast(breakAt == 0 ? "Pengingat dimatikan" : "Diingatkan istirahat 45 menit lagi");
+        });
+        tile(tools, cell, "\uD83C\uDF19\nRedupkan", () -> dim != null, this::toggleDim);
+    }
+
+    /* Catatan sensitivitas. Angkanya harus disalin sendiri ke pengaturan Free Fire. */
+    private void buildSensi(LinearLayout page) {
+        LinearLayout c = card(page, "SENSITIVITAS FREE FIRE (0-200)");
+        TextView note = label("Atur di sini, lalu salin ke Pengaturan > Sensitivitas di Free Fire. "
+                + "Nexus tidak mengubah game.", 11, GREY);
+        note.setPadding(dp(4), 0, dp(4), dp(6));
+        c.addView(note);
+        SeekBar[] bars = new SeekBar[SENSI.length];
+        TextView[] values = new TextView[SENSI.length];
+        for (int i = 0; i < SENSI.length; i++) {
+            final int index = i;
+            LinearLayout line = row(c);
+            line.addView(label(SENSI[i], 13, TEXT), new LinearLayout.LayoutParams(0, -2, 1));
+            values[i] = label(String.valueOf(sensi(i)), 14, accent());
+            line.addView(values[i]);
+            bars[i] = slider(200, sensi(i), v -> {
+                prefs().edit().putInt("sensi" + index, v).apply();
+                values[index].setText(String.valueOf(v));
+                redrawNote();
+            });
+            c.addView(bars[i], new LinearLayout.LayoutParams(-1, dp(34)));
+        }
+        LinearLayout presets = row(card(page, "CONTOH AWAL (sesuaikan sendiri)"));
+        String[] names = {"Seimbang", "Jarak dekat", "Sniper"};
+        for (int i = 0; i < names.length; i++) {
+            final int preset = i;
+            button(presets, names[i], () -> false, () -> {
+                SharedPreferences.Editor edit = prefs().edit();
+                for (int k = 0; k < SENSI.length; k++) {
+                    edit.putInt("sensi" + k, PRESETS[preset][k]);
+                    bars[k].setProgress(PRESETS[preset][k]);
+                    values[k].setText(String.valueOf(PRESETS[preset][k]));
+                }
+                edit.apply();
+                redrawNote();
+            });
+        }
+        LinearLayout show = row(card(page, "BANTUAN SALIN"));
+        button(show, "Tampilkan angka di layar", () -> sensiNote != null, this::toggleNote);
+    }
+
+    private void buildMedia(LinearLayout page) {
+        GridLayout capture = grid(card(page, "TANGKAP LAYAR"));
+        tile(capture, cell, "\uD83D\uDCF8\nScreenshot", () -> false, () -> capture(false));
+        tile(capture, cell, "\uD83C\uDFA5\nRekam", () -> CaptureService.recording, () -> capture(true));
+
+        AudioManager audio = getSystemService(AudioManager.class);
+        LinearLayout music = row(card(page, "MUSIK"));
+        button(music, "\u23EE", () -> false, () -> mediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS));
+        button(music, "\u23EF", () -> false, () -> mediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
+        button(music, "\u23ED", () -> false, () -> mediaKey(KeyEvent.KEYCODE_MEDIA_NEXT));
+
+        LinearLayout sound = card(page, "VOLUME MEDIA");
+        sound.addView(slider(audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC),
+                audio.getStreamVolume(AudioManager.STREAM_MUSIC), value -> {
+            try { audio.setStreamVolume(AudioManager.STREAM_MUSIC, value, 0); } catch (SecurityException ignored) { }
+        }));
+        LinearLayout light = card(page, "KECERAHAN");
+        light.addView(slider(100, Math.round((brightness < 0 ? .6f : brightness) * 100),
+                value -> setBrightness(Math.max(.05f, value / 100f))));
+        GridLayout extra = grid(card(page, "LAINNYA"));
+        tile(extra, cell, "\uD83D\uDD26\nSenter", () -> torch, this::toggleTorch);
+        tile(extra, cell, "\uD83D\uDCAC\nWhatsApp", () -> false, () -> openApp("com.whatsapp"));
+        tile(extra, cell, "\u25B6\nYouTube", () -> false, () -> openApp("com.google.android.youtube"));
+        tile(extra, cell, "\uD83C\uDF10\nChrome", () -> false, () -> openApp("com.android.chrome"));
+    }
+
+    private void buildInfo(LinearLayout page) {
+        LinearLayout c = card(page, "PERANGKAT");
+        device = label("", 13, TEXT);
+        device.setLineSpacing(dp(5), 1);
+        device.setPadding(dp(4), 0, dp(4), 0);
+        c.addView(device);
+
+        LinearLayout themes = row(card(page, "WARNA TEMA"));
+        for (int i = 0; i < THEMES.length; i++) {
+            final int index = i;
+            View dot = new View(this);
+            dot.setBackground(box(20, prefs().getInt("theme", 0) == i ? TEXT : 0, THEMES[i][0], THEMES[i][1]));
+            dot.setOnClickListener(v -> {
+                prefs().edit().putInt("theme", index).apply();
+                closePanel();
+                handle.invalidate();
+                openPanel();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(38), 1);
+            lp.setMargins(dp(4), 0, dp(4), 0);
+            themes.addView(dot, lp);
+        }
+        LinearLayout actions = row(card(page, "ASISTEN"));
+        button(actions, "Buka Nexus", () -> false, () -> open(new Intent(this, MainActivity.class)));
+        button(actions, "Matikan", () -> false, this::stopSelf);
+    }
+
+    private int sensi(int index) { return prefs().getInt("sensi" + index, PRESETS[0][index]); }
+
+    private void toggleNote() {
+        if (sensiNote != null) { wm.removeView(sensiNote); sensiNote = null; return; }
+        sensiNote = label("", 12, TEXT);
+        sensiNote.setBackground(box(12, accent(), 0xE6101526));
+        sensiNote.setPadding(dp(10), dp(8), dp(10), dp(8));
+        redrawNote();
+        WindowManager.LayoutParams p = passThrough(-2, -2);
+        p.gravity = Gravity.TOP | Gravity.END;
+        p.y = dp(60);
+        wm.addView(sensiNote, p);
+    }
+
+    private void redrawNote() {
+        if (sensiNote == null) return;
+        StringBuilder text = new StringBuilder("SENSI FF");
+        for (int i = 0; i < SENSI.length; i++) text.append('\n').append(SENSI[i]).append(": ").append(sensi(i));
+        sensiNote.setText(text);
+    }
+
+    private void mediaKey(int code) {
+        AudioManager audio = getSystemService(AudioManager.class);
+        audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN, code));
+        audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP, code));
     }
 
     private void closePanel() {
         if (panel != null) wm.removeView(panel);
         panel = null;
         watchTile = null;
+        device = null;
         if (handle != null) handle.setVisibility(View.VISIBLE);
     }
 
-    private void section(LinearLayout parent, String text) {
-        TextView t = label("\u25B8 " + text, 12, RED);
-        t.setLetterSpacing(.15f);
-        t.setPadding(0, dp(12), 0, dp(6));
-        parent.addView(t);
-    }
-
-    private Tile tile(GridLayout grid, int cell, String text, BooleanSupplier on, Runnable action) {
+    private Tile tile(GridLayout grid, int cellWidth, String text, BooleanSupplier on, Runnable action) {
         Tile t = new Tile(this, text, on);
         t.setOnClickListener(v -> {
             action.run();
@@ -337,9 +507,9 @@ public class OverlayService extends Service {
             refresh();
         });
         GridLayout.LayoutParams lp = new GridLayout.LayoutParams();
-        lp.width = cell;
-        lp.height = dp(62);
-        lp.setMargins(dp(2), dp(2), dp(2), dp(2));
+        lp.width = cellWidth;
+        lp.height = dp(66);
+        lp.setMargins(dp(3), dp(3), dp(3), dp(3));
         grid.addView(t, lp);
         return t;
     }
@@ -350,8 +520,8 @@ public class OverlayService extends Service {
         SeekBar bar = new SeekBar(this);
         bar.setMax(max);
         bar.setProgress(value);
-        bar.setProgressTintList(android.content.res.ColorStateList.valueOf(RED));
-        bar.setThumbTintList(android.content.res.ColorStateList.valueOf(RED));
+        bar.setProgressTintList(ColorStateList.valueOf(accent()));
+        bar.setThumbTintList(ColorStateList.valueOf(accent()));
         bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar s, int v, boolean fromUser) { if (fromUser) action.set(v); }
             @Override public void onStartTrackingTouch(SeekBar s) { }
@@ -360,9 +530,8 @@ public class OverlayService extends Service {
         return bar;
     }
 
-    /* Tombol bersudut potong, menyala merah saat aktif. */
+    /* Tombol membulat; menyala dengan gradasi warna tema saat aktif. */
     private class Tile extends TextView {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final BooleanSupplier on;
 
         Tile(Context context, String text, BooleanSupplier on) {
@@ -370,40 +539,34 @@ public class OverlayService extends Service {
             this.on = on;
             setText(text);
             setTextSize(11);
-            setTextColor(TEXT);
             setGravity(Gravity.CENTER);
-            setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+            setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         }
 
         @Override protected void onDraw(Canvas canvas) {
-            float w = getWidth(), h = getHeight(), c = dp(9);
-            Path p = new Path();
-            p.moveTo(c, 1); p.lineTo(w - 1, 1); p.lineTo(w - 1, h - c);
-            p.lineTo(w - c, h - 1); p.lineTo(1, h - 1); p.lineTo(1, c); p.close();
             boolean active = on.getAsBoolean();
-            paint.setStyle(Paint.Style.FILL);
-            paint.setColor(active ? 0xFFB30F28 : 0xFF151821);
-            canvas.drawPath(p, paint);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(1));
-            paint.setColor(active ? RED : 0xFF3A3F4E);
-            canvas.drawPath(p, paint);
+            GradientDrawable back = active ? box(14, 0, accent(), accent2())
+                    : box(14, 0x22FFFFFF, 0x2EFFFFFF, 0x12FFFFFF);
+            back.setBounds(0, 0, getWidth(), getHeight());
+            back.draw(canvas);
+            int wanted = active ? 0xFF05070D : TEXT;
+            if (getCurrentTextColor() != wanted) setTextColor(wanted);
             super.onDraw(canvas);
         }
     }
 
-    /* Indikator melingkar. */
+    /* Indikator melingkar dengan cahaya. */
     private class Gauge extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final String name;
-        private final int accent;
+        private final int tint;
         private String value = "-";
         private float fraction;
 
-        Gauge(Context context, String name, int accent) {
+        Gauge(Context context, String name, int tint) {
             super(context);
             this.name = name;
-            this.accent = accent;
+            this.tint = tint;
         }
 
         void set(String text, float part) {
@@ -416,16 +579,21 @@ public class OverlayService extends Service {
             float cx = getWidth() / 2f, r = dp(30), cy = r + dp(8);
             RectF oval = new RectF(cx - r, cy - r, cx + r, cy + r);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(5));
-            paint.setColor(0xFF272B37);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeWidth(dp(6));
+            paint.setColor(0x22FFFFFF);
             canvas.drawArc(oval, 135, 270, false, paint);
-            paint.setColor(accent);
+            paint.setStrokeWidth(dp(11));
+            paint.setColor(tint & 0x40FFFFFF);
+            canvas.drawArc(oval, 135, 270 * fraction, false, paint);
+            paint.setStrokeWidth(dp(6));
+            paint.setColor(tint);
             canvas.drawArc(oval, 135, 270 * fraction, false, paint);
             paint.setStyle(Paint.Style.FILL);
             paint.setTextAlign(Paint.Align.CENTER);
             paint.setTypeface(Typeface.DEFAULT_BOLD);
             paint.setColor(TEXT);
-            paint.setTextSize(dp(14));
+            paint.setTextSize(dp(15));
             canvas.drawText(value, cx, cy + dp(5), paint);
             paint.setColor(GREY);
             paint.setTextSize(dp(9));
@@ -453,12 +621,25 @@ public class OverlayService extends Service {
                     temp, level, Math.round(used * 100), latency));
         }
         if (panel == null) return;
-        tempGauge.set(String.format(Locale.US, "%.0f\u00B0", temp), temp / 50f);
+        tempGauge.set(String.format(Locale.US, "%.0f\u00B0C", temp), temp / 50f);
         batteryGauge.set(level + "%", level / 100f);
         ramGauge.set(Math.round(used * 100) + "%", used);
         clock.setText(new SimpleDateFormat("HH:mm", Locale.US).format(new Date())
                 + "  \u2022  sesi " + seconds / 60 + " menit");
         status.setText("Ping internet: " + latency + "  \u2022  Layar " + Math.round(screen().getRefreshRate()) + " Hz");
+        if (device != null) {
+            StatFs disk = new StatFs(Environment.getDataDirectory().getPath());
+            DisplayMetrics m = getResources().getDisplayMetrics();
+            boolean charging = battery != null && battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+            float volt = battery == null ? 0 : battery.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0) / 1000f;
+            device.setText(String.format(Locale.US,
+                    "Model: %s %s\nAndroid: %s\nLayar: %d x %d, %d Hz\nRAM kosong: %.1f dari %.1f GB\n"
+                    + "Penyimpanan kosong: %.1f GB\nBaterai: %s, %.2f V",
+                    Build.MANUFACTURER, Build.MODEL, Build.VERSION.RELEASE, m.widthPixels, m.heightPixels,
+                    Math.round(screen().getRefreshRate()), memory.availMem / 1073741824f,
+                    memory.totalMem / 1073741824f, disk.getAvailableBytes() / 1073741824f,
+                    charging ? "mengisi daya" : "tidak mengisi", volt));
+        }
         if (watchTile != null) {
             long s = started == 0 ? 0 : (SystemClock.elapsedRealtime() - started) / 1000;
             watchTile.setText(started == 0 ? "\u23F1\nStopwatch"
@@ -692,7 +873,7 @@ public class OverlayService extends Service {
         network.shutdownNow();
         if (torch) toggleTorch();
         if (wm != null) {
-            for (View view : new View[] {panel, cross, dim, lock, hud, handle}) {
+            for (View view : new View[] {panel, cross, dim, lock, hud, sensiNote, handle}) {
                 if (view != null) wm.removeView(view);
             }
         }
