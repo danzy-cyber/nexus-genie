@@ -77,7 +77,8 @@ public class OverlayService extends Service {
     private View handle, cross, dim, lock;
     private FrameLayout panel;
     private TextView hud, clock, status, watchTile, device, sensiNote;
-    private int tab, cell;
+    private int tab, cell, offsetX, offsetY;
+    private String game;
     private Gauge tempGauge, batteryGauge, ramGauge;
     private WindowManager.LayoutParams handleParams;
     private int rotation, color, style, size = 1, profile = 1, seconds;
@@ -114,7 +115,53 @@ public class OverlayService extends Service {
         handler.post(tick);
     }
 
-    @Override public int onStartCommand(Intent intent, int flags, int startId) { return START_NOT_STICKY; }
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        String pkg = intent == null ? null : intent.getStringExtra("pkg");
+        if (pkg != null && wm != null) {
+            game = pkg;
+            loadGameProfile();
+        }
+        return START_NOT_STICKY;
+    }
+
+    /* Setelan tersimpan per game, dipasang otomatis saat game dibuka dari Nexus Genie. */
+    private void saveGameProfile() {
+        if (game == null) {
+            toast("Buka game dari menu Game Saya dulu");
+            return;
+        }
+        prefs().edit().putString("game:" + game, profile + "," + (cross != null ? 1 : 0) + "," + style + ","
+                + color + "," + size + "," + offsetX + "," + offsetY + "," + (hud != null ? 1 : 0)).apply();
+        toast("Profil game ini disimpan");
+    }
+
+    private void loadGameProfile() {
+        String saved = prefs().getString("game:" + game, null);
+        if (saved == null) return;
+        closePanel();
+        String[] part = saved.split(",");
+        int[] v = new int[part.length];
+        for (int i = 0; i < part.length; i++) v[i] = Integer.parseInt(part[i]);
+        style = v[2]; color = v[3]; size = v[4]; offsetX = v[5]; offsetY = v[6];
+        if (cross != null) toggleCross();
+        if (v[1] == 1) toggleCross();
+        if ((hud != null) != (v[7] == 1)) toggleHud();
+        applyProfile(v[0]);
+    }
+
+    private void moveCross(int dx, int dy) {
+        offsetX = dx == 0 && dy == 0 ? 0 : offsetX + dx;
+        offsetY = dx == 0 && dy == 0 ? 0 : offsetY + dy;
+        if (cross == null) {
+            toggleCross();
+            return;
+        }
+        WindowManager.LayoutParams p = (WindowManager.LayoutParams) cross.getLayoutParams();
+        p.x = offsetX;
+        p.y = offsetY;
+        wm.updateViewLayout(cross, p);
+    }
 
     @Override
     public void onConfigurationChanged(Configuration config) {
@@ -352,6 +399,16 @@ public class OverlayService extends Service {
         tile(cross, cell, "\uD83D\uDD37\nBentuk", () -> false, () -> { style = (style + 1) % 3; redrawCross(); });
         tile(cross, cell, "\uD83C\uDFA8\nWarna", () -> false, () -> { color = (color + 1) % COLORS.length; redrawCross(); });
         tile(cross, cell, "\uD83D\uDD0D\nUkuran", () -> false, () -> { size = (size + 1) % 3; redrawCross(); });
+
+        LinearLayout position = row(card(page, "POSISI CROSSHAIR"));
+        button(position, "\u25C0", () -> false, () -> moveCross(-3, 0));
+        button(position, "\u25B2", () -> false, () -> moveCross(0, -3));
+        button(position, "\u25BC", () -> false, () -> moveCross(0, 3));
+        button(position, "\u25B6", () -> false, () -> moveCross(3, 0));
+        button(position, "Tengah", () -> false, () -> moveCross(0, 0));
+
+        LinearLayout save = row(card(page, "PROFIL OTOMATIS PER GAME"));
+        button(save, "Simpan setelan untuk game ini", () -> false, this::saveGameProfile);
 
         GridLayout tools = grid(card(page, "ALAT GAME"));
         tile(tools, cell, "\uD83D\uDCCA\nMonitor", () -> hud != null, this::toggleHud);
@@ -852,7 +909,10 @@ public class OverlayService extends Service {
                 if (style != 1) canvas.drawCircle(c, c, 2.5f * k, paint);
             }
         };
-        wm.addView(cross, passThrough(dp(56), dp(56)));
+        WindowManager.LayoutParams p = passThrough(dp(56), dp(56));
+        p.x = offsetX;
+        p.y = offsetY;
+        wm.addView(cross, p);
     }
 
     private void redrawCross() {

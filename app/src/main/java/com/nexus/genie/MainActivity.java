@@ -96,7 +96,9 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 Intent intent = getPackageManager().getLaunchIntentForPackage(pkg);
                 if (intent != null) {
-                    if (Settings.canDrawOverlays(MainActivity.this)) startOverlay();
+                    if (Settings.canDrawOverlays(MainActivity.this)) {
+                        startForegroundService(new Intent(MainActivity.this, OverlayService.class).putExtra("pkg", pkg));
+                    }
                     startActivity(intent);
                 } else Toast.makeText(MainActivity.this, "Aplikasi tidak ditemukan", Toast.LENGTH_SHORT).show();
             });
