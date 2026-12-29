@@ -109,6 +109,10 @@ body.mULTRA .wrap{filter:hue-rotate(170deg)}
 #load .scan,#load .star{display:none}#load .jet{filter:none}#load h1{animation-name:title2}@keyframes title2{from{opacity:0;scale:3}}
 #g2{padding:10px}#cv2{width:100%;max-width:420px;height:68vh;border:1px solid #2ab9d8;border-radius:14px;touch-action:none;background:#0b1f17}
 #fire{width:100%;max-width:420px;padding:18px;margin-top:8px;font-weight:800;background:#8a2438;border-color:#ff6d8d;touch-action:none}
+#g3{padding:8px}#cv3{width:100%;max-width:480px;height:56vh;border-radius:12px;touch-action:none;background:#8fc4ff}
+.wrap3{position:relative;width:100%;max-width:480px;display:flex;justify-content:center}.wrap3:after{content:"+";position:absolute;left:50%;top:50%;translate:-50% -55%;font:26px monospace;color:#fff;text-shadow:0 0 3px #000;pointer-events:none}
+#hot{display:flex;flex-wrap:wrap;justify-content:center;gap:3px;margin:6px 0}#hot button{padding:3px;width:34px;border-radius:6px;display:flex;flex-direction:column;align-items:center}#hot i{width:24px;height:24px;display:block;image-rendering:pixelated}#hot small{font-size:9px}
+#hot button.on{background:#ffd166}#hot button.on small{color:#000}#g3 .row{margin:3px;gap:6px}#g3 .row button{padding:10px 12px;touch-action:none}#info3{font-size:13px;margin:4px;min-height:18px}
 </style></head><body>
 
 <section id="home" class="screen on">
@@ -131,6 +135,7 @@ body.mULTRA .wrap{filter:hue-rotate(170deg)}
   <button id="play">MAIN NEON ARENA</button>
   <button id="royale" style="margin-top:8px">🪂 NEXUS ROYALE</button>
   <button id="racer" style="margin-top:8px">🏎 NEXUS RACER</button>
+  <button id="craft" style="margin-top:8px">⛏ NEXUS CRAFT</button>
   <h3 class="sec">GAME SAYA</h3>
   <div class="grid" id="mine"></div>
   <button id="float" style="margin-top:8px">🎮 Aktifkan panel asisten game</button>
@@ -158,6 +163,13 @@ body.mULTRA .wrap{filter:hue-rotate(170deg)}
 </section>
 
 <dialog id="pick"><h3>Pilih game</h3><p class="muted">Ketuk untuk menambah</p><div id="apps" style="max-height:55vh;overflow:auto;display:grid;gap:6px"></div><button id="pickx" style="margin-top:10px">Tutup</button></dialog>
+<section id="g3" class="screen">
+  <div class="row"><button id="back3">← Kembali</button><button id="mode3"></button><button id="new3">Dunia baru</button></div>
+  <div class="wrap3"><canvas id="cv3"></canvas></div><p id="info3"></p><div id="hot"></div>
+  <div class="row"><button id="mine3">⛏ Hancurkan</button><button id="jump3">⤒ Lompat</button><button id="put3">▣ Pasang</button></div>
+  <div class="row"><button id="c1">1 Batang → 4 Papan</button><button id="c2">Pasir → Kaca</button><button id="c3">2 Tanah → Bata</button></div>
+</section>
+
 <div id="cross"></div>
 <div id="lock"><button id="unlock">Tahan 1 detik untuk membuka</button></div>
 <dialog id="set">
@@ -496,4 +508,90 @@ $('#addgame').onclick=()=>{if(!window.Android?.apps)return say2('Fitur ini hanya
 const say2=t=>{$('#addgame').textContent=t};
 $('#float').onclick=()=>{if(window.Android?.overlay)Android.overlay();else $('#float').textContent='Hanya bisa di versi APK'};
 $('#pickx').onclick=()=>$('#pick').close();list()})();
+
+/* Nexus Craft: dunia balok 3D buatan sendiri (WebGL) */
+(()=>{const cv=$('#cv3'),NX=64,NY=32,NZ=64,SEA=9;
+/* 1 rumput 2 tanah 3 batu 4 batang 5 daun 6 pasir 7 air 8 papan 9 kaca 10 bata 11 kristal */
+const NAMES=['','Rumput','Tanah','Batu','Batang','Daun','Pasir','Air','Papan','Kaca','Bata','Kristal'];
+const FACE={1:[0,1,2],2:[2,2,2],3:[3,3,3],4:[5,4,5],5:[6,6,6],6:[7,7,7],7:[8,8,8],8:[9,9,9],9:[10,10,10],10:[11,11,11],11:[12,12,12]};
+let gl,prog,loc,tex,world,chunks=[],edits={},inv={},sel=2,creative=false,P,hp,time,run=0,move=null,look=null;
+const at=(x,y,z)=>x<0||z<0||x>=NX||z>=NZ||y<0?3:y>=NY?0:world[x+NX*(z+NZ*y)];
+const put=(x,y,z,b)=>world[x+NX*(z+NZ*y)]=b;
+const solid=b=>b&&b!==7;
+const hash=(x,z)=>{const s=Math.sin(x*127.1+z*311.7)*43758.5453;return s-Math.floor(s)};
+const noise=(x,z)=>{const i=Math.floor(x),j=Math.floor(z),f=x-i,g=z-j,u=f*f*(3-2*f),v=g*g*(3-2*g);return(hash(i,j)*(1-u)+hash(i+1,j)*u)*(1-v)+(hash(i,j+1)*(1-u)+hash(i+1,j+1)*u)*v};
+function generate(){world=new Uint8Array(NX*NY*NZ);
+ for(let x=0;x<NX;x++)for(let z=0;z<NZ;z++){const h=Math.floor(5+noise(x/18,z/18)*10+noise(x/7,z/7)*4);
+  for(let y=0;y<=Math.max(h,SEA);y++){let b=0;if(y<=h)b=y<h-3?(hash(x*7+y,z*5)>.985?11:3):h<=SEA+1?6:y===h?1:2;else b=7;put(x,y,z,b)}}
+ for(let i=0;i<70;i++){const x=3+Math.floor(hash(i,1)*(NX-6)),z=3+Math.floor(hash(i,2)*(NZ-6));let y=NY-1;while(y>0&&!at(x,y,z))y--;if(at(x,y,z)!==1||y>NY-9)continue;
+  for(let dy=3;dy<=6;dy++)for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++)if(Math.abs(dx)+Math.abs(dz)+(dy>4?dy-4:0)<4)put(x+dx,y+dy,z+dz,5);
+  for(let dy=1;dy<=4;dy++)put(x,y+dy,z,4)}
+ for(const k in edits){const[x,y,z]=k.split(',').map(Number);put(x,y,z,edits[k])}}
+/* tekstur dibuat sendiri, 16x16 per ubin */
+function atlas(){const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');let s=7;const R=()=>(s=(s*16807)%2147483647)/2147483647;
+ const tile=(i,fn)=>{for(let y=0;y<16;y++)for(let x=0;x<16;x++){const col=fn(x,y,R());if(col){g.fillStyle=`rgb(${col.map(v=>v|0)})`;g.fillRect(i%4*16+x,(i>>2)*16+y,1,1)}}};
+ const n=(c,r,k=36)=>c.map(v=>v+(r-.5)*k);
+ tile(0,(x,y,r)=>n([86,164,62],r,50));tile(1,(x,y,r)=>y<3+(x*7%3)?n([86,164,62],r):n([134,94,62],r));tile(2,(x,y,r)=>n([134,94,62],r,44));
+ tile(3,(x,y,r)=>n([128,130,136],r,34));tile(4,(x,y,r)=>n(x%4?[112,82,48]:[80,56,32],r,24));tile(5,(x,y,r)=>{const d=Math.hypot(x-7.5,y-7.5);return n(d%3<1.3?[128,94,54]:[178,140,88],r,20)});
+ tile(6,(x,y,r)=>r<.16?null:n([52,124,52],r,70));tile(7,(x,y,r)=>n([222,205,148],r,28));tile(8,(x,y,r)=>n((x+y*3)%11<2?[96,160,235]:[52,112,205],r,18));
+ tile(9,(x,y,r)=>n(y%5===0||x===(y/5|0)*7%16?[120,88,50]:[184,144,88],r,20));tile(10,(x,y)=>x<1||y<1||x>14||y>14||x+y===8||x+y===10?[220,244,255]:null);
+ tile(11,(x,y,r)=>y%4===0||(x+(y/4|0)*4)%8===0?[200,196,188]:n([166,72,58],r,30));tile(12,(x,y,r)=>Math.abs(x%8-4)+Math.abs(y%8-4)<3?n([110,240,255],r,60):n([112,114,122],r,30));return c}
+function init(){gl=cv.getContext('webgl',{antialias:false});if(!gl)return false;
+ const sh=(t,src)=>{const o=gl.createShader(t);gl.shaderSource(o,src);gl.compileShader(o);return o};prog=gl.createProgram();
+ gl.attachShader(prog,sh(gl.VERTEX_SHADER,'attribute vec3 p;attribute vec2 t;attribute float l;uniform mat4 m;varying vec2 v;varying float s,d;void main(){gl_Position=m*vec4(p,1.);v=t;s=l;d=gl_Position.w;}'));
+ gl.attachShader(prog,sh(gl.FRAGMENT_SHADER,'precision mediump float;varying vec2 v;varying float s,d;uniform sampler2D a;uniform float day;uniform vec3 sky;void main(){vec4 c=texture2D(a,v);if(c.a<.5)discard;gl_FragColor=vec4(mix(c.rgb*s*day,sky,clamp((d-22.)/20.,0.,1.)),1.);}'));
+ gl.linkProgram(prog);gl.useProgram(prog);loc={p:gl.getAttribLocation(prog,'p'),t:gl.getAttribLocation(prog,'t'),l:gl.getAttribLocation(prog,'l'),m:gl.getUniformLocation(prog,'m'),day:gl.getUniformLocation(prog,'day'),sky:gl.getUniformLocation(prog,'sky')};
+ tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas());gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
+ gl.enable(gl.DEPTH_TEST);return true}
+const DIRS=[[1,0,0,.78,[[1,0,1],[1,0,0],[1,1,0],[1,1,1]]],[-1,0,0,.78,[[0,0,0],[0,0,1],[0,1,1],[0,1,0]]],[0,1,0,1,[[0,1,1],[1,1,1],[1,1,0],[0,1,0]]],[0,-1,0,.5,[[0,0,0],[1,0,0],[1,0,1],[0,0,1]]],[0,0,1,.66,[[0,0,1],[1,0,1],[1,1,1],[0,1,1]]],[0,0,-1,.66,[[1,0,0],[0,0,0],[0,1,0],[1,1,0]]]];
+function mesh(cx,cz){const a=[];for(let y=0;y<NY;y++)for(let z=cz*16;z<cz*16+16;z++)for(let x=cx*16;x<cx*16+16;x++){const b=at(x,y,z);if(!b)continue;
+  for(const[dx,dy,dz,light,q]of DIRS){const o=at(x+dx,y+dy,z+dz);if(o&&!(o===5||o===9||o===7&&b!==7))continue;if(o===b&&b!==5)continue;
+   const t=FACE[b][dy>0?0:dy<0?2:1],u=t%4/4,v=(t>>2)/4,uv=[[u+.001,v+.249],[u+.249,v+.249],[u+.249,v+.001],[u+.001,v+.001]];
+   for(const i of[0,1,2,0,2,3])a.push(x+q[i][0],y+q[i][1]-(b===7&&q[i][1]?.12:0),z+q[i][2],uv[i][0],uv[i][1],b===11?1.25:light)}}
+ const k=cx+cz*4;chunks[k]=chunks[k]||{buf:gl.createBuffer()};gl.bindBuffer(gl.ARRAY_BUFFER,chunks[k].buf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(a),gl.STATIC_DRAW);chunks[k].n=a.length/6}
+function mat(){const W=cv.width,H=cv.height,f=1/Math.tan(.62),asp=W/H,cy=Math.cos(P.yaw),sy=Math.sin(P.yaw),cp=Math.cos(P.pitch),sp=Math.sin(P.pitch),
+ r=[cy,0,-sy],u=[sy*sp,cp,cy*sp],b=[sy*cp,-sp,cy*cp],e=[P.x,P.y+1.55,P.z],dot=a=>-(a[0]*e[0]+a[1]*e[1]+a[2]*e[2]),n=.1,fr=80,A=(fr+n)/(n-fr),B=2*fr*n/(n-fr),sx=asp<1?f:f/asp,syy=asp<1?f*asp:f;
+ const rows=[[sx*r[0],sx*r[1],sx*r[2],sx*dot(r)],[syy*u[0],syy*u[1],syy*u[2],syy*dot(u)],[A*b[0],A*b[1],A*b[2],A*dot(b)+B],[-b[0],-b[1],-b[2],-dot(b)]];
+ return new Float32Array([0,1,2,3].flatMap(c=>rows.map(row=>row[c])))}
+const dirv=()=>[-Math.sin(P.yaw)*Math.cos(P.pitch),Math.sin(P.pitch),-Math.cos(P.yaw)*Math.cos(P.pitch)];
+function ray(){const d=dirv(),e=[P.x,P.y+1.55,P.z];let prev=null;for(let t=0;t<6;t+=.04){const c=e.map((v,i)=>Math.floor(v+d[i]*t));const b=at(...c);if(solid(b))return{c,b,prev};prev=c}return null}
+const hits=(x,y,z)=>{for(let i=Math.floor(x-.3);i<=Math.floor(x+.3);i++)for(let j=Math.floor(y);j<=Math.floor(y+1.7);j++)for(let k=Math.floor(z-.3);k<=Math.floor(z+.3);k++)if(solid(at(i,j,k)))return true;return false};
+function save(){try{localStorage.setItem('genieCraft',JSON.stringify({edits,inv,creative,P,time}))}catch(e){}}
+function change(x,y,z,b){if(x<0||z<0||x>=NX||z>=NZ||y<1||y>=NY)return false;put(x,y,z,b);edits[[x,y,z]]=b;
+ const cx=x>>4,cz=z>>4;mesh(cx,cz);if(x%16===0&&cx)mesh(cx-1,cz);if(x%16===15&&cx<3)mesh(cx+1,cz);if(z%16===0&&cz)mesh(cx,cz-1);if(z%16===15&&cz<3)mesh(cx,cz+1);save();return true}
+function hotbar(){const h=$('#hot');h.innerHTML='';for(const b of[1,2,3,4,8,5,6,9,10,11]){const n=creative?'∞':inv[b]||0,el=document.createElement('button');el.innerHTML=`<i style="background:url(${icons}) ${-(FACE[b][1]%4)*24}px ${-(FACE[b][1]>>2)*24}px/96px"></i><small>${n}</small>`;el.title=NAMES[b];el.className=b===sel?'on':'';el.onclick=()=>{sel=b;say3(NAMES[b]);hotbar()};h.append(el)}}
+let icons,msg='',msgT=0;const say3=t=>{msg=t;msgT=120};
+function mine(){const h=ray();if(!h)return;const[x,y,z]=h.c;if(change(x,y,z,0)){inv[h.b]=(inv[h.b]||0)+1;beep(150);say3('+1 '+NAMES[h.b]);hotbar();save()}}
+function place(){const h=ray();if(!h||!h.prev)return;if(!creative&&!(inv[sel]>0))return say3(NAMES[sel]+' habis');const[x,y,z]=h.prev,old=at(x,y,z);put(x,y,z,sel);const stuck=hits(P.x,P.y,P.z);put(x,y,z,old);if(stuck)return;
+ if(change(x,y,z,sel)){if(!creative)inv[sel]--;beep(300);hotbar();save()}}
+function craft(from,to,n,need=1){if((inv[from]||0)<need)return say3('Butuh '+need+' '+NAMES[from]);inv[from]-=need;inv[to]=(inv[to]||0)+n;say3('+'+n+' '+NAMES[to]);beep(900);hotbar();save()}
+function spawn(){let y=NY-1;const x=32,z=32;while(y>0&&!at(x,y,z))y--;P={x:x+.5,y:y+1.01,z:z+.5,vy:0,yaw:.7,pitch:-.25,ground:false}}
+function step(){time=(time+1)%14400;let f=0,s=0;if(move){const dx=move.x-move.x0,dy=move.y-move.y0,d=Math.hypot(dx,dy);if(d>8){const k=Math.min(1,d/50)/d;s=dx*k;f=-dy*k}}
+ const water=at(Math.floor(P.x),Math.floor(P.y+.4),Math.floor(P.z))===7,v=water?.045:.08,vx=(-Math.sin(P.yaw)*f+Math.cos(P.yaw)*s)*v,vz=(-Math.cos(P.yaw)*f-Math.sin(P.yaw)*s)*v;
+ P.vy=Math.max(water?-.04:-.4,P.vy-(water?.004:.012));if(P.jump&&(P.ground||water))P.vy=water?.07:.19;
+ if(!hits(P.x+vx,P.y,P.z))P.x+=vx;else if(P.ground&&!hits(P.x+vx,P.y+1.05,P.z))P.vy=.17;
+ if(!hits(P.x,P.y,P.z+vz))P.z+=vz;else if(P.ground&&!hits(P.x,P.y+1.05,P.z+vz))P.vy=.17;
+ P.ground=false;if(!hits(P.x,P.y+P.vy,P.z))P.y+=P.vy;else{if(P.vy<0){if(P.vy<-.33){hp-=2;beep(150)}P.ground=true;P.y=Math.floor(P.y+P.vy)+1.001}P.vy=0}
+ P.x=Math.max(.4,Math.min(NX-.4,P.x));P.z=Math.max(.4,Math.min(NZ-.4,P.z));
+ if(hp<=0||P.y<-5){hp=10;spawn();say3('Kamu jatuh. Kembali ke titik awal')}else if(time%300===0&&hp<10)hp++;if(msgT>0)msgT--}
+function render(){const W=cv.clientWidth,H=cv.clientHeight;if(cv.width!==W||cv.height!==H){cv.width=W;cv.height=H}
+ const sun=Math.sin(time/14400*6.283),day=Math.max(.28,Math.min(1,.65+sun*.8)),sky=[.52*day*day,.75*day*day,.98*day];gl.viewport(0,0,W,H);gl.clearColor(...sky,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+ gl.uniformMatrix4fv(loc.m,false,mat());gl.uniform1f(loc.day,day);gl.uniform3fv(loc.sky,sky);
+ for(const c of chunks){gl.bindBuffer(gl.ARRAY_BUFFER,c.buf);for(const[a,n,o]of[[loc.p,3,0],[loc.t,2,12],[loc.l,1,20]]){gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,n,gl.FLOAT,false,24,o)}gl.drawArrays(gl.TRIANGLES,0,c.n)}
+ const h=ray();$('#info3').textContent=`${'♥'.repeat(Math.max(0,Math.ceil(hp/2)))}  ${sun>-.2?'☀ Siang':'☾ Malam'}  ${msgT?msg:h?NAMES[h.b]:''}`}
+function open(){show('g3');if(!gl&&!init()){$('#info3').textContent='HP ini tidak mendukung grafis 3D';return}
+ let s={};try{s=JSON.parse(localStorage.getItem('genieCraft'))||{}}catch(e){}edits=s.edits||{};inv=s.inv||{};creative=!!s.creative;time=s.time||1500;hp=10;icons=icons||atlas().toDataURL();
+ generate();for(let x=0;x<4;x++)for(let z=0;z<4;z++)mesh(x,z);spawn();if(s.P)Object.assign(P,s.P,{vy:0,jump:false});mode();hotbar();say3('Geser kiri untuk jalan, kanan untuk melihat');
+ const my=++run;let prev=performance.now(),acc=0;(function loop(now=prev){if(my!==run||!$('#g3').classList.contains('on'))return;acc=Math.min(100,acc+Math.max(0,now-prev));prev=now;while(acc>16.6){acc-=16.6;step()}render();requestAnimationFrame(loop)})()}
+function mode(){$('#mode3').textContent=creative?'Mode: Bebas':'Mode: Bertahan'}
+const pos=e=>{const r=cv.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
+cv.onpointerdown=e=>{const q=pos(e);cv.setPointerCapture(e.pointerId);if(q.x<cv.clientWidth/2)move={x0:q.x,y0:q.y,...q,id:e.pointerId};else look={...q,id:e.pointerId}};
+cv.onpointermove=e=>{const q=pos(e);if(move&&e.pointerId===move.id)Object.assign(move,q);if(look&&e.pointerId===look.id){P.yaw-=(q.x-look.x)*.007;P.pitch=Math.max(-1.5,Math.min(1.5,P.pitch-(q.y-look.y)*.007));Object.assign(look,q)}};
+cv.onpointerup=cv.onpointercancel=e=>{if(move&&e.pointerId===move.id)move=null;if(look&&e.pointerId===look.id)look=null};
+const jb=$('#jump3');jb.onpointerdown=e=>{jb.setPointerCapture(e.pointerId);P.jump=true};jb.onpointerup=jb.onpointercancel=()=>P.jump=false;
+$('#mine3').onclick=mine;$('#put3').onclick=place;$('#craft').onclick=open;$('#back3').onclick=()=>{move=look=null;save();show('dash')};
+$('#mode3').onclick=()=>{creative=!creative;mode();hotbar();save()};
+$('#c1').onclick=()=>craft(4,8,4);$('#c2').onclick=()=>craft(6,9,1);$('#c3').onclick=()=>craft(2,10,1,2);
+$('#new3').onclick=()=>{if(!confirm('Buat dunia baru? Bangunanmu akan hilang.'))return;try{localStorage.removeItem('genieCraft')}catch(e){}open()};
+window.__c=()=>({P,inv,hp,t:ray()?.b})})();
 </script></body></html>
