@@ -15,6 +15,7 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: debug-keystore-v1
+      - run: python3 tools/buat_craft.py
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
@@ -25,4 +26,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk NexusGenie.apk
-          gh release create "v1.0.${{ github.run_number }}" NexusGenie.apk --title "Nexus Genie 1.0.${{ github.run_number }}" --notes "Unduh NexusGenie.apk lalu pasang (Android 10 ke atas)."
+          cp craft/build/outputs/apk/debug/craft-debug.apk NexusCraft.apk
+          gh release create "v1.0.${{ github.run_number }}" NexusGenie.apk NexusCraft.apk --title "Nexus Genie 1.0.${{ github.run_number }}" --notes "NexusGenie.apk: asisten game. NexusCraft.apk: game balok saja. Android 10 ke atas."
