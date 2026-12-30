@@ -15,7 +15,6 @@ jobs:
         with:
           path: ~/.android/debug.keystore
           key: debug-keystore-v1
-      - run: python3 tools/buat_craft.py
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
